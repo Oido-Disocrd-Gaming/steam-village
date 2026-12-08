@@ -559,7 +559,11 @@ vec3 rimPlane(ivec2 px, float z) {
 
 // Rim light of a play-plane or foreground px (env.rim; see the header): its colour when a neighbour toward the light
 // is behind the play plane, plus what bleeds through from that neighbour. × the receiver's albedo by the caller.
+// RIM_ON 0: this game's light never makes a rim (measured: no px changes), and with it compiled in, D3D's shader
+// translator (Chrome on Windows) overflowed its stack and the composite program never linked. 1 brings it back.
+#define RIM_ON 0
 vec3 rimLight(ivec2 px, float z) {
+#if RIM_ON
   if (u_rimP.z > 0.5) return rimPlane(px, z);              // rim.plane: the lit plane instead of the edge
   if (u_rimCol.a < 0.5 || z > Z_BEHIND || (u_rim.w < 0.5 && z < PLAY_Z_MIN)) return vec3(0.0);
   ivec2 st = ivec2(u_rim.xy), hi = textureSize(u_aux, 0) - 1;
@@ -569,22 +573,33 @@ vec3 rimLight(ivec2 px, float z) {
   ivec2 lo = max(ivec2(0), u_rimExt.xy), up = min(hi, u_rimExt.zw);
   // rim.fg 'all': a foreground px stands against whatever is behind the foreground (the play plane too)
   bool fgAll = u_rim.w > 1.5 && z < PLAY_Z_MIN;
+  // the loop only FINDS the neighbour; the light is worked out once after it. With the bleed (areaGlow) and the
+  // returns inside the loop, D3D's shader translator (Windows) overflowed its stack and the program never linked
   int kn = min(int(u_rim.z + 0.5), 4);
+  ivec2 q = px;
+  vec4 na = vec4(0.0);
+  bool found = false;
   for (int k = 1; k <= kn; k++) {
-    ivec2 q = clamp(px + st * k, lo, up);
-    vec4 na = texelFetch(u_aux, q, 0);
-    float nzb = floor(na.r * 255.0 + 0.5), nz = nzb / 255.0;
-    if (nzb < 0.5 || (fgAll ? nz < PLAY_Z_MIN : nz <= Z_BEHIND)) continue;   // still the play plane / foreground: look one px further
-    vec3 r = u_rimCol.rgb;
-    if (nz <= Z_BEHIND) return r;                          // (fg 'all') a play-plane neighbour: the rim colour, no bleed
-    if (u_rimK.x > 0.0 && na.g > 0.0) r += srgbToLinear(texelFetch(u_albedo, q, 0).rgb) * (na.g * 4.0 * u_light.y * u_rimK.x);
-    if (u_rimK.y > 0.0 && u_areaCount > 0) {
-      int nc = scrollClass(nzb);
-      r += areaGlow(vec2(q + u_clsScroll[nc]), nc, vec3(1.0), areaBand(nz, nzb)) * u_rimK.y;
-    }
-    return r;
+    q = clamp(px + st * k, lo, up);
+    na = texelFetch(u_aux, q, 0);
+    float zb = floor(na.r * 255.0 + 0.5), zz = zb / 255.0;
+    if (zb < 0.5 || (fgAll ? zz < PLAY_Z_MIN : zz <= Z_BEHIND)) continue;   // still the play plane / foreground: look one px further
+    found = true;
+    break;
   }
+  if (!found) return vec3(0.0);
+  float nzb = floor(na.r * 255.0 + 0.5), nz = nzb / 255.0;
+  vec3 r = u_rimCol.rgb;
+  if (nz <= Z_BEHIND) return r;                            // (fg 'all') a play-plane neighbour: the rim colour, no bleed
+  if (u_rimK.x > 0.0 && na.g > 0.0) r += srgbToLinear(texelFetch(u_albedo, q, 0).rgb) * (na.g * 4.0 * u_light.y * u_rimK.x);
+  if (u_rimK.y > 0.0 && u_areaCount > 0) {
+    int nc = scrollClass(nzb);
+    r += areaGlow(vec2(q + u_clsScroll[nc]), nc, vec3(1.0), areaBand(nz, nzb)) * u_rimK.y;
+  }
+  return r;
+#else
   return vec3(0.0);
+#endif
 }
 
 // The rim on its receiver: c + rim × albedo, of which the share rim.solid is the light's own colour whatever the
