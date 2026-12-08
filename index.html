@@ -13,6 +13,8 @@
     image-rendering: pixelated; image-rendering: crisp-edges;
   }
   #err { position: fixed; left: 8px; bottom: 8px; color: #e66; font: 12px/1.4 monospace; white-space: pre-wrap; }
+  #fallback { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #f0d8b0; font: 14px/1.6 sans-serif; text-align: center; }
+  #fallback img { max-width: 96vw; max-height: 80vh; image-rendering: pixelated; }
 </style>
 </head>
 <body>
@@ -26,8 +28,19 @@
 </script>
 <script>
   // WebGL2 missing or a startup error: say so on the page instead of a black screen.
-  addEventListener('error', (e) => { document.getElementById('err').textContent = String(e.message || e); });
-  addEventListener('unhandledrejection', (e) => { document.getElementById('err').textContent = String(e.reason && e.reason.stack || e.reason); });
+  // A graphics failure (no WebGL2, a shader this GPU's driver will not build) shows the recorded demo instead.
+  function fail(msg) {
+    document.getElementById('err').textContent = msg;
+    if (!/\[gl\]|WebGL/.test(msg) || document.getElementById('fallback')) return;
+    document.getElementById('view').style.display = 'none';
+    document.getElementById('keys').hidden = true;
+    const f = document.createElement('div'); f.id = 'fallback';
+    f.innerHTML = '<img src="out/demo.gif" alt="Steam Village demo recording"><p>이 브라우저의 그래픽 환경에서는 게임을 실행할 수 없어 녹화 영상을 보여 드립니다.<br>' +
+      'Windows Chrome: chrome://flags/#use-angle 에서 OpenGL을 고른 뒤 다시 열어 보세요.</p>';
+    document.body.appendChild(f);
+  }
+  addEventListener('error', (e) => fail(String(e.message || e)));
+  addEventListener('unhandledrejection', (e) => fail(String(e.reason && e.reason.stack || e.reason)));
 </script>
 <script type="module" src="main.js"></script>
 </body>

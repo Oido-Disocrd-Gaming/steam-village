@@ -186,7 +186,7 @@ export const MAX_AREAS = 8;
 export const COMPOSITE_FS = /* glsl */`${HEADER}
 #define MAX_POINTS ${MAX_POINTS}
 #define MAX_AREAS ${MAX_AREAS}
-#define PT_TAPS 72
+#define PT_TAPS 32
 ${SRGB}
 ${DEPTH}
 ${BAYER}
@@ -360,8 +360,10 @@ float pointVis(vec2 p, vec2 lp, float dist, bool solid) {
   float s = dist / n, own = 0.0, other = 0.0;
   bool inOwn = solid;
   ivec2 hi = textureSize(u_scene, 0) - 1;
-  for (int i = 0; i < PT_TAPS; i++) {
-    if (float(i) >= n - 0.5) break;
+  // loop bounds come from uniforms or values, never a constant with a break: D3D's compiler (Windows) unrolls a
+  // constant-bound loop, and this one inlined per light per penumbra ray grew past what it will link
+  int nt = int(n + 0.5);
+  for (int i = 0; i < nt; i++) {
     float c = texelFetch(u_scene, clamp(ivec2(p + dv * (float(i) + 0.75)), ivec2(0), hi), 0).a;
     if (inOwn) { if (c >= 0.5) own += s; else inOwn = false; }
     else if (c >= 0.5) { other += s; if (other > u_ptOpt.w + 4.0 * u_ptOpt.z) return exp(-own / u_ptOpt.y) * u_ptOpt.x; }
@@ -386,8 +388,8 @@ float pointValue(float u) {
 vec3 pointLight(vec2 p, vec2 n, bool solid, bool carrier) {
   vec3 sum = vec3(0.0);
   float uMin = u_ptQ.x < -0.5 ? u_ptT.z : u_ptT.z * u_ptQ.y;
-  for (int i = 0; i < MAX_POINTS; i++) {
-    if (i >= u_ptCount) break;
+  int npt = min(u_ptCount, MAX_POINTS);
+  for (int i = 0; i < npt; i++) {
     vec4 lp = u_ptPos[i], ex = u_ptExt[i];
     vec2 d = lp.xy - p;
     float dist = length(d);
@@ -450,8 +452,8 @@ vec3 pointLight(vec2 p, vec2 n, bool solid, bool carrier) {
 vec3 areaGlow(vec2 lp, int cls, vec3 mat, float band) {
   vec3 g = vec3(0.0);
   vec2 par = u_clsPar[cls];
-  for (int i = 0; i < MAX_AREAS; i++) {
-    if (i >= u_areaCount) break;
+  int nar = min(u_areaCount, MAX_AREAS);
+  for (int i = 0; i < nar; i++) {
     vec4 pt = u_area[i], k = u_areaK[i];
     // the point's place on this layer: where it lines up with the play plane at the point's home camera
     vec2 hc = clamp(pt.xy - VIEW_HALF, vec2(0.0), u_camRange);
@@ -507,8 +509,8 @@ bool rimOpen(ivec2 q, ivec2 hi, bool fgAll, out vec4 na) {
 // the px's own row and on the row T px in.
 bool rimAxis(ivec2 px, ivec2 s, int w, int T, ivec2 hi, bool fgAll, out ivec2 q, out vec4 na) {
   int k = 0;
-  for (int i = 1; i <= 4; i++) {
-    if (i > w) break;
+  int wn = min(w, 4);
+  for (int i = 1; i <= wn; i++) {
     if (rimOpen(px + s * i, hi, fgAll, na)) { k = i; break; }
   }
   if (k == 0) return false;
@@ -516,19 +518,20 @@ bool rimAxis(ivec2 px, ivec2 s, int w, int T, ivec2 hi, bool fgAll, out ivec2 q,
   vec4 t;
   // The thickness is counted INSIDE the world: a px beyond the play layers' extent is neither open nor mass, so it
   // ends a run and adds nothing to it (a member that only touches the world's end is as thin as it shows)
-  for (int j = 1; j <= RIM_T; j++) {                         // into the mass (away from the light)
-    if (j > T - k) break;
+  int dn = min(T - k, RIM_T);
+  for (int j = 1; j <= dn; j++) {                            // into the mass (away from the light)
     if (rimBeyond(px - s * j) || rimOpen(px - s * j, hi, fgAll, t)) return false;
   }
   // along the edge: the member's width on the px's own row AND on the row T px into the mass. A thin member standing
   // under a thin one (a strand or a post under a bar, a comb of strands) is deep on its own column and long on the
   // bar's row, yet narrow on the far row: neither is a mass
   ivec2 p = abs(s.yx);
+  int tn = min(T, RIM_T);
   for (int r = 0; r < 2; r++) {
     ivec2 o = r == 0 ? px : px - s * max(T - k, 0);
     int run = 1;
-    for (int j = 1; j < RIM_T; j++) { if (run >= T || rimBeyond(o + p * j) || rimOpen(o + p * j, hi, fgAll, t)) break; run++; }
-    for (int j = 1; j < RIM_T; j++) { if (run >= T || rimBeyond(o - p * j) || rimOpen(o - p * j, hi, fgAll, t)) break; run++; }
+    for (int j = 1; j < tn; j++) { if (run >= T || rimBeyond(o + p * j) || rimOpen(o + p * j, hi, fgAll, t)) break; run++; }
+    for (int j = 1; j < tn; j++) { if (run >= T || rimBeyond(o - p * j) || rimOpen(o - p * j, hi, fgAll, t)) break; run++; }
     if (run < T) return false;
   }
   return true;
@@ -566,8 +569,8 @@ vec3 rimLight(ivec2 px, float z) {
   ivec2 lo = max(ivec2(0), u_rimExt.xy), up = min(hi, u_rimExt.zw);
   // rim.fg 'all': a foreground px stands against whatever is behind the foreground (the play plane too)
   bool fgAll = u_rim.w > 1.5 && z < PLAY_Z_MIN;
-  for (int k = 1; k <= 4; k++) {
-    if (float(k) > u_rim.z + 0.5) break;
+  int kn = min(int(u_rim.z + 0.5), 4);
+  for (int k = 1; k <= kn; k++) {
     ivec2 q = clamp(px + st * k, lo, up);
     vec4 na = texelFetch(u_aux, q, 0);
     float nzb = floor(na.r * 255.0 + 0.5), nz = nzb / 255.0;
