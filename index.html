@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steam Village</title>
+<style>
+  /* The renderer draws the low-res frame at the largest whole-number scale that fits the canvas, letterboxed,
+     at device-pixel resolution. The canvas only has to fill the window; no fonts, no external files. */
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas {
+    display: block; width: 100vw; height: 100vh; outline: none;
+    image-rendering: pixelated; image-rendering: crisp-edges;
+  }
+  #err { position: fixed; left: 8px; bottom: 8px; color: #e66; font: 12px/1.4 monospace; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="pixelcore view"></canvas>
+<pre id="err"></pre>
+<div id="keys" hidden>← → move · Space / Z jump · Shift / C sprint</div>
+<style>#keys { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); color: #f0d8b0; background: #0008; padding: 4px 10px; font: 13px/1.4 monospace; pointer-events: none; }</style>
+<script>
+  // controls hint for a person playing; never in demo or capture runs (any URL parameter), gone on the first key
+  if (!location.search) { const k = document.getElementById('keys'); k.hidden = false; addEventListener('keydown', () => { k.hidden = true; }, { once: true }); }
+</script>
+<script>
+  // WebGL2 missing or a startup error: say so on the page instead of a black screen.
+  addEventListener('error', (e) => { document.getElementById('err').textContent = String(e.message || e); });
+  addEventListener('unhandledrejection', (e) => { document.getElementById('err').textContent = String(e.reason && e.reason.stack || e.reason); });
+</script>
+<script type="module" src="main.js"></script>
+</body>
+</html>

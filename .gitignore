@@ -1,0 +1,4 @@
+shots/
+.t0
+.DS_Store
+out/*.json
